@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, use } from 'react';
 import QRCodeStyling from 'qr-code-styling';
 import { Copy, Download, Upload, Sun, Moon } from 'lucide-react';
 import { Toggle } from '@/components/ui/toggle';
@@ -83,6 +83,7 @@ export default function QRGenerator({ onQrCodeGenerated, qrCodeToLoad, onQrCodeL
   const [shortUrl, setShortUrl] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [editingQr, setEditingQr] = useState<QRCodeData | null>(null);
+  const [generationStatus, setGenerationStatus] = useState<'idle' | 'generating' | 'completed'>('idle');
   const qrContainerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -231,12 +232,12 @@ export default function QRGenerator({ onQrCodeGenerated, qrCodeToLoad, onQrCodeL
   }, [currentMode, customization, PREVIEW_SIZE]);
 
 
-  const updateQr = useCallback(async () => {
+  const updateQr = useCallback(async (dataUrl?: string) => {
     if (!qrContainerRef.current) return;
     
     // Create a new QR instance with updated settings
     const palette = COLORS[currentMode as keyof typeof COLORS];
-    const data = url || DEFAULT_URL;
+    const data = dataUrl || url || DEFAULT_URL;
     
     const qrInstance = new QRCodeStyling({
       width: PREVIEW_SIZE,
@@ -298,7 +299,7 @@ export default function QRGenerator({ onQrCodeGenerated, qrCodeToLoad, onQrCodeL
       console.error('Error updating QR code:', error);
     }
   }, [url, currentMode, customization, qrBorderExtension, PREVIEW_SIZE]);
-
+  
   const setMode = (mode: string) => {
     setCurrentMode(mode);
   };
@@ -317,6 +318,7 @@ export default function QRGenerator({ onQrCodeGenerated, qrCodeToLoad, onQrCodeL
   };
 
   const updateQrCodeDestination = async (existingQrId: string) => {
+    setGenerationStatus('generating');
     setIsGenerating(true);
     try {
       const response = await fetch(`/api/qr-codes/${existingQrId}`, {
@@ -333,17 +335,21 @@ export default function QRGenerator({ onQrCodeGenerated, qrCodeToLoad, onQrCodeL
 
       // Visually confirm the change to the user
       alert(`Success! The short URL ${updatedQr.shortUrl} now points to ${updatedQr.originalUrl}.`);
+      setGenerationStatus('completed');
       onQrCodeGenerated?.(); // Refresh the dashboard
 
     } catch (error) {
       console.error('Error updating QR code destination:', error);
       alert('Failed to update the destination URL. Please try again.');
+      setGenerationStatus('idle');
     } finally {
       setIsGenerating(false);
+      setTimeout(() => setGenerationStatus('idle'), 2000);
     }
   };
 
   const updateExistingQrCode = async (existingQrId: string) => {
+    setGenerationStatus('generating');
     setIsGenerating(true);
     
     try {
@@ -386,7 +392,8 @@ export default function QRGenerator({ onQrCodeGenerated, qrCodeToLoad, onQrCodeL
           }).then(response => response.json())
           .then(() => {
             // Update QR display
-            updateQr();
+            updateQr(shortUrl || originalUrl);
+            setGenerationStatus('completed');
             onQrCodeGenerated?.();
           });
           
@@ -397,8 +404,10 @@ export default function QRGenerator({ onQrCodeGenerated, qrCodeToLoad, onQrCodeL
     } catch (error) {
       console.error('Error updating QR code:', error);
       alert('Failed to update QR code. Please try again.');
+      setGenerationStatus('idle');
     } finally {
       setIsGenerating(false);
+      setTimeout(() => setGenerationStatus('idle'), 2000);
     }
   };
 
@@ -443,6 +452,7 @@ export default function QRGenerator({ onQrCodeGenerated, qrCodeToLoad, onQrCodeL
       return;
     }
 
+    setGenerationStatus('generating');
     setIsGenerating(true);
     
     try {
@@ -505,8 +515,8 @@ export default function QRGenerator({ onQrCodeGenerated, qrCodeToLoad, onQrCodeL
           }).then(response => response.json())
           .then(() => {
             // Update QR display with short URL
-            setUrl(finalShortUrl);
-            updateQr();
+            updateQr(finalShortUrl);
+            setGenerationStatus('completed');
             onQrCodeGenerated?.();
           });
           
@@ -517,8 +527,10 @@ export default function QRGenerator({ onQrCodeGenerated, qrCodeToLoad, onQrCodeL
     } catch (error) {
       console.error('Error generating QR code:', error);
       alert('Failed to generate QR code. Please try again.');
+      setGenerationStatus('idle');
     } finally {
       setIsGenerating(false);
+      setTimeout(() => setGenerationStatus('idle'), 2000);
     }
   };
 
@@ -610,12 +622,12 @@ export default function QRGenerator({ onQrCodeGenerated, qrCodeToLoad, onQrCodeL
 
   // Initial mount effect
   useEffect(() => {
-    updateQr();
+    updateQr(url);
   }, [updateQr]);
 
   // Update effect when dependencies change
   useEffect(() => {
-    updateQr();
+    updateQr(url);
   }, [url, currentMode, customization, updateQr]);
 
   // Load existing QR code data when qrCodeToLoad is provided
@@ -658,11 +670,19 @@ export default function QRGenerator({ onQrCodeGenerated, qrCodeToLoad, onQrCodeL
   return (
     <div className="preview">
       <div className="preview-layout">
-        <div 
-          className="preview__outline" 
-          data-mode={currentMode === LIGHT_MODE ? "light" : "dark"}
-        >
-          <div ref={qrContainerRef} className="qr-container" aria-live="polite" aria-label="QR preview"></div>
+        <div className="qr-display-area">
+          <div 
+            className="preview__outline" 
+            data-mode={currentMode === LIGHT_MODE ? "light" : "dark"}
+          >
+            <div ref={qrContainerRef} className="qr-container" aria-live="polite" aria-label="QR preview"></div>
+            {generationStatus === 'generating' && (
+              <div className="generation-overlay generating">
+                <div className="spinner"></div>
+                <span>Generating...</span>
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="customization-panel">
@@ -817,8 +837,8 @@ export default function QRGenerator({ onQrCodeGenerated, qrCodeToLoad, onQrCodeL
           />
         </div>
         {shortUrl && (
-        <div className="short-url-preview" style={{ opacity: qrCodeToLoad || editingQr ? 1 : 0 }}>
-          <h4>{qrCodeToLoad ? "Loaded QR Code:" : "Generated Short URL:"}</h4>
+        <div className="short-url-preview">
+          <h4>{editingQr ? "Editing QR Code:" : "Generated Short URL:"}</h4>
           <div className="url-display">
             <span className="short-url">{shortUrl}</span>
             <button onClick={copyShortUrl} className="copy-button" title="Copy URL">
@@ -854,14 +874,18 @@ export default function QRGenerator({ onQrCodeGenerated, qrCodeToLoad, onQrCodeL
           {isGenerating ? 'Generating...' : 'Generate QR Code & Short URL'}
         </button>
         
-        <button onClick={() => exportQr('png')} className="button">
-          <Download size={16} />
-          PNG
-        </button>
-        <button onClick={() => exportQr('svg')} className="button">
-          <Download size={16} />
-          SVG
-        </button>
+        {shortUrl && (
+          <>
+            <button onClick={() => exportQr('png')} className="button">
+              <Download size={16} />
+              PNG
+            </button>
+            <button onClick={() => exportQr('svg')} className="button">
+              <Download size={16} />
+              SVG
+            </button>
+          </>
+        )}
       </div>
     </div>
   );
